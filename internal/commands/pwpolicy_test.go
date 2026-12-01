@@ -29,9 +29,9 @@ func TestDurFrom100ns(t *testing.T) {
 	}{
 		{math.MinInt64, "never"},
 		{0, "none"},
-		{-60 * 10_000_000, "1m"},        // 60s
-		{-90 * 10_000_000, "1m 30s"},    // 90s
-		{-42 * day, "42d"},              // 42 days
+		{-60 * 10_000_000, "1m"},     // 60s
+		{-90 * 10_000_000, "1m 30s"}, // 90s
+		{-42 * day, "42d"},           // 42 days
 	}
 	for _, c := range cases {
 		if got := durFrom100ns(c.in); got != c.want {
