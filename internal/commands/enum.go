@@ -265,29 +265,6 @@ var queryUserCmd = &Command{
 	},
 }
 
-var getDomPwInfoCmd = &Command{
-	Name:    "getdompwinfo",
-	Aliases: []string{"getpwpolicy"},
-	Usage:   "getdompwinfo",
-	Help:    "Show the domain password policy (minimum length and properties).",
-	Run: func(s *session.Session, out *output.Printer, _ []string) error {
-		if err := s.EnsureSAMR(); err != nil {
-			return err
-		}
-		resp, err := s.Samr().GetDomainPasswordInformation(s.Context(), &samr.GetDomainPasswordInformationRequest{})
-		if err != nil {
-			return fmt.Errorf("get password info: %w", err)
-		}
-		pw := resp.PasswordInformation
-		out.KeyValues([][2]string{
-			{"Minimum password length", strconv.FormatUint(uint64(pw.MinPasswordLength), 10)},
-			{"Password properties", fmt.Sprintf("0x%08x", pw.PasswordProperties)},
-			{"Complexity enabled", yesNo(pw.PasswordProperties&0x1 != 0)},
-		})
-		return nil
-	},
-}
-
 func ustr(u *dtyp.UnicodeString) string {
 	if u == nil {
 		return ""
