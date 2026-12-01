@@ -247,7 +247,7 @@ var queryUserCmd = &Command{
 			{"SID", sid.AddRelativeID(rid).String()},
 			{"Username", ustr(g.UserName)},
 			{"Full name", ustr(g.FullName)},
-			{"Primary group", strconv.FormatUint(uint64(g.PrimaryGroupID), 10)},
+			{"Primary group", primaryGroupLabel(s, h, g.PrimaryGroupID)},
 			{"Admin comment", ustr(g.AdminComment)},
 			{"User comment", ustr(g.UserComment)},
 		}
@@ -263,6 +263,31 @@ var queryUserCmd = &Command{
 		out.KeyValues(pairs)
 		return nil
 	},
+}
+
+// wellKnownGroupRIDs names the built-in group RIDs a primary group is almost
+// always one of, so they read correctly even when the server won't resolve
+// them (e.g. an unauthenticated null session).
+var wellKnownGroupRIDs = map[uint32]string{
+	512: "Domain Admins", 513: "Domain Users", 514: "Domain Guests",
+	515: "Domain Computers", 516: "Domain Controllers", 518: "Schema Admins",
+	519: "Enterprise Admins", 520: "Group Policy Creator Owners",
+	521: "Read-only Domain Controllers", 525: "Protected Users",
+}
+
+// primaryGroupLabel renders a primary-group RID as "Name (RID)", preferring a
+// well-known name, then a server lookup, then the bare RID.
+func primaryGroupLabel(s *session.Session, h *samr.Handle, rid uint32) string {
+	ridStr := strconv.FormatUint(uint64(rid), 10)
+	if n := wellKnownGroupRIDs[rid]; n != "" {
+		return n + " (" + ridStr + ")"
+	}
+	if names, err := resolveRIDs(s, h, []uint32{rid}); err == nil {
+		if n := names[rid]; n != "" {
+			return n + " (" + ridStr + ")"
+		}
+	}
+	return ridStr
 }
 
 func ustr(u *dtyp.UnicodeString) string {
