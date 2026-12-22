@@ -163,6 +163,66 @@ var lsaEnumAcctRightsCmd = &Command{
 	},
 }
 
+var lsaEnumAcctWithRightCmd = &Command{
+	Name:    "lsaenumacctwithright",
+	Aliases: []string{"acctwithright"},
+	Usage:   "lsaenumacctwithright <right>",
+	Help:    "List the accounts that hold a given privilege or right, e.g. SeDebugPrivilege (LSA EnumerateAccountsWithUserRight).",
+	Run: func(s *session.Session, out *output.Printer, args []string) error {
+		if len(args) != 1 {
+			return fmt.Errorf("usage: lsaenumacctwithright <right>")
+		}
+		cli, pol, err := s.LSAD()
+		if err != nil {
+			return err
+		}
+		resp, err := cli.EnumerateAccountsWithUserRight(s.Context(), &lsad.EnumerateAccountsWithUserRightRequest{
+			Policy:    pol,
+			UserRight: &dtyp.UnicodeString{Buffer: args[0]},
+		})
+		if err != nil {
+			if strings.Contains(err.Error(), "STATUS_NO_MORE_ENTRIES") {
+				out.Infof("no account holds %s", args[0])
+				return nil
+			}
+			return fmt.Errorf("enumerate accounts with right: %w", err)
+		}
+		var sids []*dtyp.SID
+		if resp.EnumerationBuffer != nil {
+			for _, a := range resp.EnumerationBuffer.Information {
+				if a != nil && a.SID != nil {
+					sids = append(sids, a.SID)
+				}
+			}
+		}
+		rows := make([][]string, 0, len(sids))
+		for lo := 0; lo < len(sids); lo += 64 {
+			hi := lo + 64
+			if hi > len(sids) {
+				hi = len(sids)
+			}
+			chunk := sids[lo:hi]
+			r, err := resolveSIDs(s, chunk)
+			if err != nil {
+				return err
+			}
+			for i, sid := range chunk {
+				name, use := "<unmapped>", ""
+				if r != nil && r.TranslatedNames != nil && i < len(r.TranslatedNames.Names) {
+					if tn := r.TranslatedNames.Names[i]; tn != nil && tn.Name != nil && tn.Name.Buffer != "" {
+						name = qualify(domainName(r.ReferencedDomains, tn.DomainIndex), tn.Name.Buffer)
+						use = useName(tn.Use)
+					}
+				}
+				rows = append(rows, []string{sid.String(), name, use})
+			}
+		}
+		out.Infof("right: %s", args[0])
+		out.Table([]string{"SID", "Name", "Type"}, rows)
+		return nil
+	},
+}
+
 // principalSID parses arg as a SID, falling back to an LSAT name lookup.
 func principalSID(s *session.Session, arg string) (*dtyp.SID, error) {
 	if sid, err := dtyp.ParseSID(arg); err == nil {

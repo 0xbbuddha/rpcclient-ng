@@ -83,6 +83,7 @@ func allCommands() []*Command {
 		lsaEnumPrivsCmd,
 		lsaEnumAccountsCmd,
 		lsaEnumAcctRightsCmd,
+		lsaEnumAcctWithRightCmd,
 		netServerGetInfoCmd,
 		wkstaGetInfoCmd,
 		netShareEnumCmd,
