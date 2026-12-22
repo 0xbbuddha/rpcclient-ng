@@ -97,6 +97,7 @@ func allCommands() []*Command {
 		createDomUserCmd,
 		delDomUserCmd,
 		setUserPassCmd,
+		changePassCmd,
 		enableDomUserCmd,
 		disableDomUserCmd,
 		addGroupMemCmd,
