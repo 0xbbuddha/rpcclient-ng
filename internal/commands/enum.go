@@ -191,11 +191,15 @@ var dumpUsersCmd = &Command{
 				rows = append(rows, []string{out.RID(ridStr), e.Name.Buffer, "-", "-", "-", "-"})
 				continue
 			}
+			badPwd := strconv.FormatUint(uint64(a.BadPasswordCount), 10)
+			if a.BadPasswordCount > 0 {
+				badPwd = out.Warn(badPwd)
+			}
 			rows = append(rows, []string{
 				out.RID(ridStr),
 				e.Name.Buffer,
 				filetimeDate(oldLarge(a.PasswordLastSet)),
-				strconv.FormatUint(uint64(a.BadPasswordCount), 10),
+				badPwd,
 				strconv.FormatUint(uint64(a.LogonCount), 10),
 				out.Flags(decodeACB(a.UserAccountControl)),
 			})

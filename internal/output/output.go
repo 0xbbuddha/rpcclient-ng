@@ -186,6 +186,15 @@ func (p *Printer) RID(s string) string {
 	return p.tpaint(cRID, s)
 }
 
+// Warn paints a table/KV cell value yellow to flag attention (e.g. a non-zero
+// bad-password count). Plain passthrough when color is off.
+func (p *Printer) Warn(s string) string {
+	if !p.color {
+		return s
+	}
+	return p.tpaint(cInfo, s)
+}
+
 // Okf prints a success line (green, suppressed in JSON mode).
 func (p *Printer) Okf(format string, a ...any) {
 	if p.JSON {
