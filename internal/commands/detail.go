@@ -159,6 +159,52 @@ func resolveRIDs(s *session.Session, domainH *samr.Handle, rids []uint32) (map[u
 	return names, nil
 }
 
+var queryGroupCmd = &Command{
+	Name:  "querygroup",
+	Usage: "querygroup <rid|name>",
+	Help:  "Show a group's attributes (name, description, member count).",
+	Run: func(s *session.Session, out *output.Printer, args []string) error {
+		if len(args) != 1 {
+			return fmt.Errorf("usage: querygroup <rid|name>")
+		}
+		h, sid, err := s.OpenCurrentDomain()
+		if err != nil {
+			return err
+		}
+		rid, err := resolvePrincipalRID(s, h, args[0])
+		if err != nil {
+			return err
+		}
+		open, err := s.Samr().OpenGroup(s.Context(), &samr.OpenGroupRequest{
+			Domain:        h,
+			DesiredAccess: samrRead,
+			GroupID:       rid,
+		})
+		if err != nil {
+			return fmt.Errorf("open group %d: %w", rid, err)
+		}
+		info, err := s.Samr().QueryInformationGroup(s.Context(), &samr.QueryInformationGroupRequest{
+			GroupHandle:           open.GroupHandle,
+			GroupInformationClass: samr.GroupInformationClassGeneralInformation,
+		})
+		if err != nil {
+			return fmt.Errorf("query group %d: %w", rid, err)
+		}
+		g, ok := info.Buffer.GetValue().(*samr.GroupGeneralInformation)
+		if !ok || g == nil {
+			return fmt.Errorf("unexpected group info payload %T", info.Buffer.GetValue())
+		}
+		out.KeyValues([][2]string{
+			{"RID", strconv.FormatUint(uint64(rid), 10)},
+			{"SID", sid.AddRelativeID(rid).String()},
+			{"Name", ustr(g.Name)},
+			{"Description", ustr(g.AdminComment)},
+			{"Members", strconv.FormatUint(uint64(g.MemberCount), 10)},
+		})
+		return nil
+	},
+}
+
 var queryGroupMemCmd = &Command{
 	Name:  "querygroupmem",
 	Usage: "querygroupmem <rid|name>",

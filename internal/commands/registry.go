@@ -69,6 +69,7 @@ func allCommands() []*Command {
 		queryDispInfoCmd,
 		queryUserCmd,
 		queryUserGroupsCmd,
+		queryGroupCmd,
 		queryGroupMemCmd,
 		queryAliasMemCmd,
 		getDomPwInfoCmd,
