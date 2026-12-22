@@ -3,6 +3,7 @@ package commands
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/0xbbuddha/rpcclient-ng/internal/output"
 	"github.com/0xbbuddha/rpcclient-ng/internal/session"
@@ -12,9 +13,50 @@ import (
 )
 
 const (
-	userNormalAccount = 0x00000010 // ACB_NORMAL account type for SamrCreateUser2
-	groupMemberAttrs  = 0x00000007 // SE_GROUP_MANDATORY|ENABLED_BY_DEFAULT|ENABLED
+	userNormalAccount    = 0x00000010 // ACB_NORMAL account type for SamrCreateUser2
+	userWorkstationTrust = 0x00001000 // ACB_WORKSTATION_TRUST_ACCOUNT (machine account)
+	groupMemberAttrs     = 0x00000007 // SE_GROUP_MANDATORY|ENABLED_BY_DEFAULT|ENABLED
 )
+
+var addComputerCmd = &Command{
+	Name:    "addcomputer",
+	Aliases: []string{"addcomputeraccount"},
+	Usage:   "addcomputer <name> <password>",
+	Help:    "Create a computer account and set its password (MachineAccountQuota abuse, like impacket addcomputer). A trailing '$' is added to the name if missing. Needs NTLM auth; works against Windows DCs, rejected by Samba over the sealed bind (as setuserpass).",
+	Run: func(s *session.Session, out *output.Printer, args []string) error {
+		if len(args) != 2 {
+			return fmt.Errorf("usage: addcomputer <name> <password>")
+		}
+		name := args[0]
+		if !strings.HasSuffix(name, "$") {
+			name += "$"
+		}
+		h, sid, err := s.OpenCurrentDomain()
+		if err != nil {
+			return err
+		}
+		resp, err := s.Samr().CreateUser2InDomain(s.Context(), &samr.CreateUser2InDomainRequest{
+			Domain:        h,
+			Name:          &dtyp.UnicodeString{Buffer: name},
+			AccountType:   userWorkstationTrust,
+			DesiredAccess: dtyp.AccessMaskMaximumAllowed,
+		})
+		if err != nil {
+			return fmt.Errorf("create computer %q: %w", name, err)
+		}
+		level, err := setPasswordOnHandle(s, resp.UserHandle, args[1])
+		if err != nil {
+			return fmt.Errorf("computer %q created (RID %d) but setting its password failed: %w", name, resp.RelativeID, err)
+		}
+		out.KeyValues([][2]string{
+			{"Created", name},
+			{"RID", strconv.FormatUint(uint64(resp.RelativeID), 10)},
+			{"SID", sid.AddRelativeID(resp.RelativeID).String()},
+			{"Password", fmt.Sprintf("set (level %d)", level)},
+		})
+		return nil
+	},
+}
 
 var createDomUserCmd = &Command{
 	Name:  "createdomuser",

@@ -97,6 +97,7 @@ func allCommands() []*Command {
 		rpcDumpCmd,
 		winregQueryCmd,
 		createDomUserCmd,
+		addComputerCmd,
 		delDomUserCmd,
 		setUserPassCmd,
 		changePassCmd,

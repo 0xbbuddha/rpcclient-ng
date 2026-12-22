@@ -113,57 +113,62 @@ var setUserPassCmd = &Command{
 		if len(args) != 2 {
 			return fmt.Errorf("usage: setuserpass <rid|name> <password>")
 		}
-		key, err := s.SessionKey()
-		if err != nil {
-			return err
-		}
 		uh, rid, err := openUserForWrite(s, args[0])
 		if err != nil {
 			return err
 		}
-		password := args[1]
-
-		// Preferred: salted "New" buffer (level 26).
-		newBlob, err := encryptPasswordNew(key, password)
+		level, err := setPasswordOnHandle(s, uh, args[1])
 		if err != nil {
 			return err
 		}
-		_, errNew := s.Samr().SetInformationUser2(s.Context(), &samr.SetInformationUser2Request{
-			UserHandle:           uh,
-			UserInformationClass: samr.UserInformationClassInternal5InformationNew,
-			Buffer: &samr.UserInfoBuffer{Value: &samr.UserInfoBuffer_Internal5New{
-				Internal5New: &samr.UserInternal5InformationNew{
-					UserPassword:    &samr.EncryptedUserPasswordNew{Buffer: newBlob},
-					PasswordExpired: 0,
-				},
-			}},
-		})
-		if errNew == nil {
-			out.Infof("password set for RID %d (level 26)", rid)
-			return nil
-		}
-
-		// Fallback: RC4 (level 24).
-		rc4Blob, err := encryptPasswordRC4(key, password)
-		if err != nil {
-			return err
-		}
-		_, errOld := s.Samr().SetInformationUser2(s.Context(), &samr.SetInformationUser2Request{
-			UserHandle:           uh,
-			UserInformationClass: samr.UserInformationClassInternal5Information,
-			Buffer: &samr.UserInfoBuffer{Value: &samr.UserInfoBuffer_Internal5{
-				Internal5: &samr.UserInternal5Information{
-					UserPassword:    &samr.EncryptedUserPassword{Buffer: rc4Blob},
-					PasswordExpired: 0,
-				},
-			}},
-		})
-		if errOld != nil {
-			return setPassError(errNew, errOld)
-		}
-		out.Infof("password set for RID %d (level 24)", rid)
+		out.Infof("password set for RID %d (level %d)", rid, level)
 		return nil
 	},
+}
+
+// setPasswordOnHandle sets a password on an open user handle via
+// SetInformationUser2, trying the salted buffer (level 26) then the plain RC4
+// one (level 24). Returns the level that succeeded.
+func setPasswordOnHandle(s *session.Session, uh *samr.Handle, password string) (int, error) {
+	key, err := s.SessionKey()
+	if err != nil {
+		return 0, err
+	}
+	newBlob, err := encryptPasswordNew(key, password)
+	if err != nil {
+		return 0, err
+	}
+	_, errNew := s.Samr().SetInformationUser2(s.Context(), &samr.SetInformationUser2Request{
+		UserHandle:           uh,
+		UserInformationClass: samr.UserInformationClassInternal5InformationNew,
+		Buffer: &samr.UserInfoBuffer{Value: &samr.UserInfoBuffer_Internal5New{
+			Internal5New: &samr.UserInternal5InformationNew{
+				UserPassword:    &samr.EncryptedUserPasswordNew{Buffer: newBlob},
+				PasswordExpired: 0,
+			},
+		}},
+	})
+	if errNew == nil {
+		return 26, nil
+	}
+	rc4Blob, err := encryptPasswordRC4(key, password)
+	if err != nil {
+		return 0, err
+	}
+	_, errOld := s.Samr().SetInformationUser2(s.Context(), &samr.SetInformationUser2Request{
+		UserHandle:           uh,
+		UserInformationClass: samr.UserInformationClassInternal5Information,
+		Buffer: &samr.UserInfoBuffer{Value: &samr.UserInfoBuffer_Internal5{
+			Internal5: &samr.UserInternal5Information{
+				UserPassword:    &samr.EncryptedUserPassword{Buffer: rc4Blob},
+				PasswordExpired: 0,
+			},
+		}},
+	})
+	if errOld != nil {
+		return 0, setPassError(errNew, errOld)
+	}
+	return 24, nil
 }
 
 // setPassError wraps the two SetInformationUser2 failures. STATUS_WRONG_PASSWORD
