@@ -179,6 +179,7 @@ account gets `ACCESS_DENIED`. Use them only within your authorized engagement.
 | Command | Description |
 |---------|-------------|
 | `createdomuser <name>` | Create a user (created disabled and without a password) |
+| `addcomputer <name> <password>` | Create a computer account and set its password (MachineAccountQuota abuse, like impacket `addcomputer`); a trailing `$` is added if missing |
 | `deldomuser <rid\|name>` | Delete a user account, given its RID or account name |
 | `enabledomuser <rid\|name>` | Enable an account (clears the `ACB_DISABLED` flag) |
 | `disabledomuser <rid\|name>` | Disable an account (sets the `ACB_DISABLED` flag) |
@@ -203,7 +204,7 @@ expose). `createdomuser`/`enabledomuser`/`disabledomuser` work everywhere.
 Aliases are accepted for the common ones: `audit`, `trusts`, `enumprivs`,
 `enumaccounts`, `acctrights`, `acctwithright`, `serverinfo`, `wkstainfo`,
 `shares`, `sessions`, `loggedon`, `aliasmem`, `whoami`, `enumcomputers`,
-`samrdump`, `getdominfo`, `chgpass`.
+`samrdump`, `getdominfo`, `chgpass`, `addcomputeraccount`.
 
 Type `help` in the shell for the full list, or `help <command>` for details.
 
