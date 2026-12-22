@@ -71,6 +71,7 @@ func allCommands() []*Command {
 		queryUserGroupsCmd,
 		queryGroupCmd,
 		queryGroupMemCmd,
+		queryAliasCmd,
 		queryAliasMemCmd,
 		getDomPwInfoCmd,
 		lsaQueryCmd,

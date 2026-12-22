@@ -252,6 +252,48 @@ var queryGroupMemCmd = &Command{
 	},
 }
 
+var queryAliasCmd = &Command{
+	Name:  "queryalias",
+	Usage: "queryalias <rid|name>",
+	Help:  "Show an alias (local group) attributes: name, description, member count. For BUILTIN aliases, 'use BUILTIN' first.",
+	Run: func(s *session.Session, out *output.Printer, args []string) error {
+		if len(args) != 1 {
+			return fmt.Errorf("usage: queryalias <rid|name>")
+		}
+		h, sid, err := s.OpenCurrentDomain()
+		if err != nil {
+			return err
+		}
+		rid, err := resolvePrincipalRID(s, h, args[0])
+		if err != nil {
+			return err
+		}
+		ah, err := openAlias(s, rid, samrRead)
+		if err != nil {
+			return err
+		}
+		info, err := s.Samr().QueryInformationAlias(s.Context(), &samr.QueryInformationAliasRequest{
+			AliasHandle:           ah,
+			AliasInformationClass: samr.AliasInformationClassGeneralInformation,
+		})
+		if err != nil {
+			return fmt.Errorf("query alias %d: %w", rid, err)
+		}
+		a, ok := info.Buffer.GetValue().(*samr.AliasGeneralInformation)
+		if !ok || a == nil {
+			return fmt.Errorf("unexpected alias info payload %T", info.Buffer.GetValue())
+		}
+		out.KeyValues([][2]string{
+			{"RID", strconv.FormatUint(uint64(rid), 10)},
+			{"SID", sid.AddRelativeID(rid).String()},
+			{"Name", ustr(a.Name)},
+			{"Description", ustr(a.AdminComment)},
+			{"Members", strconv.FormatUint(uint64(a.MemberCount), 10)},
+		})
+		return nil
+	},
+}
+
 var queryAliasMemCmd = &Command{
 	Name:    "queryaliasmem",
 	Aliases: []string{"aliasmem"},
