@@ -60,7 +60,7 @@ rpcclient-ng [flags] <target>
 | `-k` | Use Kerberos auth from the ccache in `KRB5CCNAME` |
 | `-N` | Null session (anonymous, no credentials) |
 | `-dc-ip` | IP/host to connect to, keeping `<target>` as the Kerberos SPN name |
-| `-c` | Run a single command, then exit |
+| `-c` | Run command(s) then exit: `"a; b"`, or `@file` / `@-` (stdin) for a script |
 | `-json` | Emit output as JSON |
 | `-no-seal` | Disable DCERPC packet privacy (sealing) |
 
@@ -111,14 +111,19 @@ ticket matches), and the local clock within skew of the DC.
 | `enumdomains` | List the SAM domains hosted by the server and their SIDs |
 | `use <domain>` | Set the active domain used by enumeration commands |
 | `enumdomusers` | Enumerate users; falls back to LSAT RID cycling if SAMR is denied |
+| `enumdomcomputers` | Enumerate computer and interdomain-trust accounts (names ending in `$`) |
 | `enumdomgroups` | Enumerate groups in the active domain |
 | `enumdomaliases` | Enumerate aliases (local groups) in the active domain |
 | `querydispinfo` | List users with description and decoded account-control flags |
-| `queryuser <rid\|name>` | Show general information and flags for a user |
-| `queryusergroups <rid>` | List the groups a user is a member of |
-| `querygroupmem <rid>` | List the members of a group |
-| `queryaliasmem <rid>` | List the members of an alias/local group (full SIDs, resolved to names) |
-| `getdompwinfo` | Show the domain password policy |
+| `dumpusers` | Dump every user with password-last-set, bad-password count, logons and flags (one query per user) |
+| `queryuser <rid\|name>` | Show full user information: identity, timestamps, counts and decoded flags |
+| `queryusergroups <rid\|name>` | List the groups a user is a member of |
+| `querygroup <rid\|name>` | Show a group's name, description and member count |
+| `querygroupmem <rid\|name>` | List the members of a group |
+| `queryalias <rid\|name>` | Show an alias/local group's name, description and member count |
+| `queryaliasmem <rid\|name>` | List the members of an alias/local group (full SIDs, resolved to names) |
+| `querydominfo` | Domain general info: server role, account counts and force-logoff |
+| `getdompwinfo` | Show the domain password policy (lengths, ages, complexity, lockout) |
 
 ### Translation (LSAT)
 
@@ -138,6 +143,7 @@ ticket matches), and the local clock within skew of the DC.
 | `lsaenumprivs` | Enumerate the privileges known to the target's LSA, with their LUIDs |
 | `lsaenumaccounts` | Enumerate the accounts holding LSA privileges or rights, resolved to names |
 | `lsaenumacctrights <sid\|name>` | List the privileges and system-access rights held by one account |
+| `lsaenumacctwithright <right>` | List the accounts that hold a given privilege or right (e.g. `SeDebugPrivilege`) |
 
 ### Host, shares & sessions (srvsvc / wkssvc)
 
@@ -156,6 +162,15 @@ Operators (or an `SrvsvcSessionInfo` descriptor that grants access); a
 standard domain account gets `ERROR_ACCESS_DENIED`, which the tool reports
 verbatim rather than hiding.
 
+### Coercion
+
+| Command | Description |
+|---------|-------------|
+| `coerce <listener> [efsr\|rprn\|dfsnm\|fsrvp\|all]` | Trigger authentication from the target to `<listener>` via EFSR (PetitPotam), RPRN (PrinterBug), DFSNM (DFSCoerce) or FSRVP (ShadowCoerce); `all` tries each and reports per-vector |
+
+Point `<listener>` at an NTLM relay or responder. The vectors target Windows
+DCs; a Samba server implements none of them.
+
 ### Write operations (SAMR)
 
 These modify the target directory and require a privileged account; a standard
@@ -168,6 +183,7 @@ account gets `ACCESS_DENIED`. Use them only within your authorized engagement.
 | `enabledomuser <rid\|name>` | Enable an account (clears the `ACB_DISABLED` flag) |
 | `disabledomuser <rid\|name>` | Disable an account (sets the `ACB_DISABLED` flag) |
 | `setuserpass <rid\|name> <password>` | Reset a user's password (SAMR `SetInformationUser2`). See the note below |
+| `changepass <user> <oldpass> <newpass>` | Change a user's password knowing the current one (`SamrUnicodeChangePasswordUser2`); needs no admin and handles "must change at next logon" |
 | `addgroupmem <group> <user>` | Add a user to a domain group (e.g. RID 512 = Domain Admins); group and user may each be a RID or a name |
 | `delgroupmem <group> <user>` | Remove a user from a domain group; group and user may each be a RID or a name |
 | `addaliasmem <alias-rid> <member>` | Add a member to an alias/local group (e.g. Builtin Administrators). `<member>` is a full SID, a bare RID (expanded against the current domain), or an account name |
@@ -185,8 +201,9 @@ uses (Samba wants an unsealed, SMB-authenticated bind, which go-msrpc does not
 expose). `createdomuser`/`enabledomuser`/`disabledomuser` work everywhere.
 
 Aliases are accepted for the common ones: `audit`, `trusts`, `enumprivs`,
-`enumaccounts`, `acctrights`, `serverinfo`, `wkstainfo`, `shares`, `sessions`,
-`loggedon`, `aliasmem`, `whoami`.
+`enumaccounts`, `acctrights`, `acctwithright`, `serverinfo`, `wkstainfo`,
+`shares`, `sessions`, `loggedon`, `aliasmem`, `whoami`, `enumcomputers`,
+`samrdump`, `getdominfo`, `chgpass`.
 
 Type `help` in the shell for the full list, or `help <command>` for details.
 
