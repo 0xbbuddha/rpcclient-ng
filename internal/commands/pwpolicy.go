@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/0xbbuddha/rpcclient-ng/internal/output"
 	"github.com/0xbbuddha/rpcclient-ng/internal/session"
@@ -12,6 +13,19 @@ import (
 	"github.com/oiweiwei/go-msrpc/msrpc/dtyp"
 	samr "github.com/oiweiwei/go-msrpc/msrpc/samr/samr/v1"
 )
+
+// filetimeStr renders a Windows FILETIME (100-ns ticks since 1601-01-01) as a
+// UTC date. 0 (and any non-positive value) and the max value both mean "never".
+func filetimeStr(ticks int64) string {
+	if ticks <= 0 || ticks == math.MaxInt64 {
+		return "never"
+	}
+	const (
+		ticksPerSec = 10_000_000
+		epochDiff   = 11644473600 // seconds between 1601-01-01 and 1970-01-01
+	)
+	return time.Unix(ticks/ticksPerSec-epochDiff, 0).UTC().Format("2006-01-02 15:04:05 UTC")
+}
 
 // passwordPropertyFlags decodes the DOMAIN_PASSWORD_* bitfield (MS-SAMR 2.2.3.2).
 var passwordPropertyFlags = []struct {

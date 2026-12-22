@@ -210,7 +210,7 @@ var enumDomAliasesCmd = &Command{
 var queryUserCmd = &Command{
 	Name:  "queryuser",
 	Usage: "queryuser <rid|name>",
-	Help:  "Show general information for a user account, by RID or account name.",
+	Help:  "Show account details (timestamps, bad-password count, flags) for a user, by RID or account name.",
 	Run: func(s *session.Session, out *output.Printer, args []string) error {
 		if len(args) != 1 {
 			return fmt.Errorf("usage: queryuser <rid|name>")
@@ -231,38 +231,93 @@ var queryUserCmd = &Command{
 		if err != nil {
 			return fmt.Errorf("open user %d: %w", rid, err)
 		}
-		info, err := s.Samr().QueryInformationUser(s.Context(), &samr.QueryInformationUserRequest{
-			UserHandle:           open.UserHandle,
-			UserInformationClass: samr.UserInformationClassGeneralInformation,
-		})
-		if err != nil {
-			return fmt.Errorf("query user %d: %w", rid, err)
+		// Rich path: AllInformation (level 21) carries timestamps and counters.
+		// Fall back to General+Control when a restricted session is denied it.
+		if a := queryUserAll(s, open.UserHandle); a != nil {
+			out.KeyValues(userAllPairs(s, out, h, sid, rid, a))
+			return nil
 		}
-		g, ok := info.Buffer.GetValue().(*samr.UserGeneralInformation)
-		if !ok || g == nil {
-			return fmt.Errorf("unexpected user info payload %T", info.Buffer.GetValue())
-		}
-		pairs := [][2]string{
-			{"RID", strconv.FormatUint(uint64(rid), 10)},
-			{"SID", sid.AddRelativeID(rid).String()},
-			{"Username", ustr(g.UserName)},
-			{"Full name", ustr(g.FullName)},
-			{"Primary group", primaryGroupLabel(s, h, g.PrimaryGroupID)},
-			{"Admin comment", ustr(g.AdminComment)},
-			{"User comment", ustr(g.UserComment)},
-		}
-		// Best-effort: pull the account-control (ACB) flags via the Control level.
-		if ctl, err := s.Samr().QueryInformationUser(s.Context(), &samr.QueryInformationUserRequest{
-			UserHandle:           open.UserHandle,
-			UserInformationClass: samr.UserInformationClassControlInformation,
-		}); err == nil {
-			if c, ok := ctl.Buffer.GetValue().(*samr.UserControlInformation); ok {
-				pairs = append(pairs, [2]string{"Flags", out.Flags(decodeACB(c.UserAccountControl))})
-			}
-		}
-		out.KeyValues(pairs)
-		return nil
+		return queryUserGeneral(s, out, h, sid, rid, open.UserHandle)
 	},
+}
+
+// queryUserAll fetches UserAllInformation (level 21); nil if unavailable.
+func queryUserAll(s *session.Session, uh *samr.Handle) *samr.UserAllInformation {
+	info, err := s.Samr().QueryInformationUser(s.Context(), &samr.QueryInformationUserRequest{
+		UserHandle:           uh,
+		UserInformationClass: samr.UserInformationClassAllInformation,
+	})
+	if err != nil || info.Buffer == nil {
+		return nil
+	}
+	a, _ := info.Buffer.GetValue().(*samr.UserAllInformation)
+	return a
+}
+
+func userAllPairs(s *session.Session, out *output.Printer, h *samr.Handle, sid *dtyp.SID, rid uint32, a *samr.UserAllInformation) [][2]string {
+	pairs := [][2]string{
+		{"RID", strconv.FormatUint(uint64(rid), 10)},
+		{"SID", sid.AddRelativeID(rid).String()},
+		{"Username", ustr(a.UserName)},
+		{"Full name", ustr(a.FullName)},
+		{"Primary group", primaryGroupLabel(s, h, a.PrimaryGroupID)},
+		{"Admin comment", ustr(a.AdminComment)},
+		{"Password last set", filetimeStr(oldLarge(a.PasswordLastSet))},
+		{"Password must change", filetimeStr(oldLarge(a.PasswordMustChange))},
+		{"Last logon", filetimeStr(oldLarge(a.LastLogon))},
+		{"Last logoff", filetimeStr(oldLarge(a.LastLogoff))},
+		{"Account expires", filetimeStr(oldLarge(a.AccountExpires))},
+		{"Bad password count", strconv.FormatUint(uint64(a.BadPasswordCount), 10)},
+		{"Logon count", strconv.FormatUint(uint64(a.LogonCount), 10)},
+		{"Flags", out.Flags(decodeACB(a.UserAccountControl))},
+	}
+	// Recon paths: show only when the server populated them.
+	for _, kv := range [][2]string{
+		{"Home directory", ustr(a.HomeDirectory)},
+		{"Logon script", ustr(a.ScriptPath)},
+		{"Profile path", ustr(a.ProfilePath)},
+		{"Workstations", ustr(a.WorkStations)},
+	} {
+		if kv[1] != "" {
+			pairs = append(pairs, kv)
+		}
+	}
+	return pairs
+}
+
+// queryUserGeneral is the fallback view (GeneralInformation + best-effort ACB)
+// used when AllInformation is denied.
+func queryUserGeneral(s *session.Session, out *output.Printer, h *samr.Handle, sid *dtyp.SID, rid uint32, uh *samr.Handle) error {
+	info, err := s.Samr().QueryInformationUser(s.Context(), &samr.QueryInformationUserRequest{
+		UserHandle:           uh,
+		UserInformationClass: samr.UserInformationClassGeneralInformation,
+	})
+	if err != nil {
+		return fmt.Errorf("query user %d: %w", rid, err)
+	}
+	g, ok := info.Buffer.GetValue().(*samr.UserGeneralInformation)
+	if !ok || g == nil {
+		return fmt.Errorf("unexpected user info payload %T", info.Buffer.GetValue())
+	}
+	pairs := [][2]string{
+		{"RID", strconv.FormatUint(uint64(rid), 10)},
+		{"SID", sid.AddRelativeID(rid).String()},
+		{"Username", ustr(g.UserName)},
+		{"Full name", ustr(g.FullName)},
+		{"Primary group", primaryGroupLabel(s, h, g.PrimaryGroupID)},
+		{"Admin comment", ustr(g.AdminComment)},
+		{"User comment", ustr(g.UserComment)},
+	}
+	if ctl, err := s.Samr().QueryInformationUser(s.Context(), &samr.QueryInformationUserRequest{
+		UserHandle:           uh,
+		UserInformationClass: samr.UserInformationClassControlInformation,
+	}); err == nil {
+		if c, ok := ctl.Buffer.GetValue().(*samr.UserControlInformation); ok {
+			pairs = append(pairs, [2]string{"Flags", out.Flags(decodeACB(c.UserAccountControl))})
+		}
+	}
+	out.KeyValues(pairs)
+	return nil
 }
 
 // wellKnownGroupRIDs names the built-in group RIDs a primary group is almost

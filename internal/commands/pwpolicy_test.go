@@ -40,6 +40,24 @@ func TestDurFrom100ns(t *testing.T) {
 	}
 }
 
+func TestFiletimeStr(t *testing.T) {
+	cases := []struct {
+		in   int64
+		want string
+	}{
+		{0, "never"},
+		{-1, "never"},
+		{math.MaxInt64, "never"},
+		// 2000-01-01 00:00:00 UTC = unix 946684800; +11644473600s, *1e7 ticks.
+		{(946684800 + 11644473600) * 10_000_000, "2000-01-01 00:00:00 UTC"},
+	}
+	for _, c := range cases {
+		if got := filetimeStr(c.in); got != c.want {
+			t.Errorf("filetimeStr(%d) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 func TestOldLarge(t *testing.T) {
 	if got := oldLarge(&samr.OldLargeInteger{HighPart: -1, LowPart: 0xFFFFFFFF}); got != -1 {
 		t.Errorf("oldLarge(-1,0xFFFFFFFF) = %d, want -1", got)
