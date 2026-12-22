@@ -27,6 +27,18 @@ func filetimeStr(ticks int64) string {
 	return time.Unix(ticks/ticksPerSec-epochDiff, 0).UTC().Format("2006-01-02 15:04:05 UTC")
 }
 
+// filetimeDate is filetimeStr trimmed to the date, for compact table columns.
+func filetimeDate(ticks int64) string {
+	if ticks <= 0 || ticks == math.MaxInt64 {
+		return "never"
+	}
+	const (
+		ticksPerSec = 10_000_000
+		epochDiff   = 11644473600
+	)
+	return time.Unix(ticks/ticksPerSec-epochDiff, 0).UTC().Format("2006-01-02")
+}
+
 // passwordPropertyFlags decodes the DOMAIN_PASSWORD_* bitfield (MS-SAMR 2.2.3.2).
 var passwordPropertyFlags = []struct {
 	bit  uint32

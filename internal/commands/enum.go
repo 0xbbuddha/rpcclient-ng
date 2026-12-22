@@ -149,6 +149,62 @@ func isAccessDenied(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "STATUS_ACCESS_DENIED")
 }
 
+var dumpUsersCmd = &Command{
+	Name:    "dumpusers",
+	Aliases: []string{"samrdump"},
+	Usage:   "dumpusers",
+	Help:    "Dump every user with password-last-set, bad-password count, logons and flags (one SAMR query per user; slower on large domains).",
+	Run: func(s *session.Session, out *output.Printer, _ []string) error {
+		h, _, err := s.OpenCurrentDomain()
+		if err != nil {
+			return err
+		}
+		entries, err := enumEntries(s, func(enum uint32) ([]*samr.RIDEnumeration, uint32, uint32, error) {
+			resp, err := s.Samr().EnumerateUsersInDomain(s.Context(), &samr.EnumerateUsersInDomainRequest{
+				Domain:                 h,
+				EnumerationContext:     enum,
+				PreferredMaximumLength: 0xffffffff,
+			})
+			if err != nil {
+				return nil, 0, 0, err
+			}
+			return resp.Buffer.Buffer, resp.EnumerationContext, resp.CountReturned, nil
+		})
+		if err != nil {
+			return err
+		}
+		rows := make([][]string, 0, len(entries))
+		for _, e := range entries {
+			rid := e.RelativeID
+			ridStr := strconv.FormatUint(uint64(rid), 10)
+			open, oerr := s.Samr().OpenUser(s.Context(), &samr.OpenUserRequest{
+				Domain:        h,
+				DesiredAccess: samrRead,
+				UserID:        rid,
+			})
+			if oerr != nil {
+				rows = append(rows, []string{out.RID(ridStr), e.Name.Buffer, "-", "-", "-", "-"})
+				continue
+			}
+			a := queryUserAll(s, open.UserHandle)
+			if a == nil {
+				rows = append(rows, []string{out.RID(ridStr), e.Name.Buffer, "-", "-", "-", "-"})
+				continue
+			}
+			rows = append(rows, []string{
+				out.RID(ridStr),
+				e.Name.Buffer,
+				filetimeDate(oldLarge(a.PasswordLastSet)),
+				strconv.FormatUint(uint64(a.BadPasswordCount), 10),
+				strconv.FormatUint(uint64(a.LogonCount), 10),
+				out.Flags(decodeACB(a.UserAccountControl)),
+			})
+		}
+		out.Table([]string{"RID", "Name", "PwdLastSet", "BadPwd", "Logons", "Flags"}, rows)
+		return nil
+	},
+}
+
 var enumDomComputersCmd = &Command{
 	Name:    "enumdomcomputers",
 	Aliases: []string{"enumcomputers"},

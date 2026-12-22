@@ -65,6 +65,7 @@ func allCommands() []*Command {
 		useDomainCmd,
 		enumDomUsersCmd,
 		enumDomComputersCmd,
+		dumpUsersCmd,
 		enumDomGroupsCmd,
 		enumDomAliasesCmd,
 		queryDispInfoCmd,
