@@ -149,6 +149,45 @@ func isAccessDenied(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "STATUS_ACCESS_DENIED")
 }
 
+var enumDomComputersCmd = &Command{
+	Name:    "enumdomcomputers",
+	Aliases: []string{"enumcomputers"},
+	Usage:   "enumdomcomputers",
+	Help:    "Enumerate computer/trust accounts (SAMR users whose name ends in '$').",
+	Run: func(s *session.Session, out *output.Printer, _ []string) error {
+		h, sid, err := s.OpenCurrentDomain()
+		if err != nil {
+			return err
+		}
+		entries, err := enumEntries(s, func(enum uint32) ([]*samr.RIDEnumeration, uint32, uint32, error) {
+			resp, err := s.Samr().EnumerateUsersInDomain(s.Context(), &samr.EnumerateUsersInDomainRequest{
+				Domain:                 h,
+				EnumerationContext:     enum,
+				PreferredMaximumLength: 0xffffffff,
+			})
+			if err != nil {
+				return nil, 0, 0, err
+			}
+			return resp.Buffer.Buffer, resp.EnumerationContext, resp.CountReturned, nil
+		})
+		if err != nil {
+			return err
+		}
+		machines := make([]*samr.RIDEnumeration, 0, len(entries))
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name.Buffer, "$") {
+				machines = append(machines, e)
+			}
+		}
+		if len(machines) == 0 {
+			out.Infof("no computer/trust accounts found")
+			return nil
+		}
+		principalTable(s, out, machines, sid)
+		return nil
+	},
+}
+
 var enumDomGroupsCmd = &Command{
 	Name:    "enumdomgroups",
 	Aliases: []string{"enumgroups"},
