@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"fmt"
 	"regexp"
 	"sort"
 	"strconv"
@@ -41,6 +42,10 @@ type sweepReport struct {
 	SID                  string              `json:"sid"`
 	MinPasswordLength    uint16              `json:"min_password_length"`
 	PasswordComplexity   bool                `json:"password_complexity"`
+	PasswordHistory      uint16              `json:"password_history_length"`
+	MaxPasswordAge       string              `json:"max_password_age"`
+	LockoutThreshold     string              `json:"lockout_threshold"`
+	LockoutDuration      string              `json:"lockout_duration"`
 	UserCount            int                 `json:"user_count"`
 	ASREPRoastable       []string            `json:"asrep_roastable"`
 	PasswordNotRequired  []string            `json:"password_not_required"`
@@ -76,6 +81,30 @@ func sweepRun(s *session.Session, out *output.Printer, _ []string) error {
 	if resp, err := s.Samr().GetDomainPasswordInformation(s.Context(), &samr.GetDomainPasswordInformationRequest{}); err == nil && resp.PasswordInformation != nil {
 		rep.MinPasswordLength = resp.PasswordInformation.MinPasswordLength
 		rep.PasswordComplexity = resp.PasswordInformation.PasswordProperties&0x1 != 0
+	}
+	// Richer policy (history, max age, lockout) needs an open domain handle;
+	// best-effort so a restricted session still gets everything above.
+	if dh, _, err := s.OpenCurrentDomain(); err == nil {
+		if p1, e := s.Samr().QueryInformationDomain(s.Context(), &samr.QueryInformationDomainRequest{
+			Domain: dh, DomainInformationClass: samr.DomainInformationClassPasswordInformation,
+		}); e == nil && p1.Buffer != nil {
+			if pb, ok := p1.Buffer.GetValue().(*samr.DomainPasswordInformation); ok {
+				rep.PasswordHistory = pb.PasswordHistoryLength
+				rep.MaxPasswordAge = durFrom100ns(oldLarge(pb.MaxPasswordAge))
+			}
+		}
+		if p12, e := s.Samr().QueryInformationDomain(s.Context(), &samr.QueryInformationDomainRequest{
+			Domain: dh, DomainInformationClass: samr.DomainInformationClassLockoutInformation,
+		}); e == nil && p12.Buffer != nil {
+			if lb, ok := p12.Buffer.GetValue().(*samr.DomainLockoutInformation); ok {
+				if lb.LockoutThreshold == 0 {
+					rep.LockoutThreshold = "disabled (0)"
+				} else {
+					rep.LockoutThreshold = fmt.Sprintf("%d attempts", lb.LockoutThreshold)
+				}
+				rep.LockoutDuration = quadDur(lb.LockoutDuration)
+			}
+		}
 	}
 
 	// Users via display info, falling back to LSAT RID cycling.
@@ -204,12 +233,23 @@ func sweepShares(s *session.Session) ([]string, error) {
 
 func renderSweep(out *output.Printer, rep sweepReport, usedFallback bool) {
 	out.Section("== Domain ==")
-	out.KeyValues([][2]string{
+	dom := [][2]string{
 		{"Domain", rep.Domain},
 		{"SID", rep.SID},
 		{"Min password length", strconv.FormatUint(uint64(rep.MinPasswordLength), 10)},
 		{"Password complexity", yesNo(rep.PasswordComplexity)},
-	})
+		{"Password history", strconv.FormatUint(uint64(rep.PasswordHistory), 10)},
+	}
+	for _, kv := range [][2]string{
+		{"Max password age", rep.MaxPasswordAge},
+		{"Lockout threshold", rep.LockoutThreshold},
+		{"Lockout duration", rep.LockoutDuration},
+	} {
+		if kv[1] != "" {
+			dom = append(dom, kv)
+		}
+	}
+	out.KeyValues(dom)
 
 	out.Section("\n== Users (%d) ==", rep.UserCount)
 	if usedFallback {
