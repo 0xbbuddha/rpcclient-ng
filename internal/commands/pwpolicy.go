@@ -188,3 +188,47 @@ func pwInfoFallback(s *session.Session, out *output.Printer, cause error) error 
 	})
 	return nil
 }
+
+var queryDomInfoCmd = &Command{
+	Name:    "querydominfo",
+	Aliases: []string{"getdominfo"},
+	Usage:   "querydominfo",
+	Help:    "Show domain general info: server role, account counts and force-logoff.",
+	Run: func(s *session.Session, out *output.Printer, _ []string) error {
+		if err := s.EnsureSAMR(); err != nil {
+			return err
+		}
+		h, _, err := s.OpenCurrentDomain()
+		if err != nil {
+			return err
+		}
+		info, err := s.Samr().QueryInformationDomain(s.Context(), &samr.QueryInformationDomainRequest{
+			Domain:                 h,
+			DomainInformationClass: samr.DomainInformationClassGeneralInformation,
+		})
+		if err != nil {
+			return fmt.Errorf("query domain info: %w", err)
+		}
+		g, ok := info.Buffer.GetValue().(*samr.DomainGeneralInformation)
+		if !ok || g == nil {
+			return fmt.Errorf("unexpected domain info payload %T", info.Buffer.GetValue())
+		}
+		role := "member/standalone"
+		switch g.DomainServerRole {
+		case 2:
+			role = "BDC (backup)"
+		case 3:
+			role = "PDC (primary)"
+		}
+		out.KeyValues([][2]string{
+			{"Domain name", ustr(g.DomainName)},
+			{"Server role", fmt.Sprintf("%s (%d)", role, g.DomainServerRole)},
+			{"Users", strconv.FormatUint(uint64(g.UserCount), 10)},
+			{"Groups", strconv.FormatUint(uint64(g.GroupCount), 10)},
+			{"Aliases", strconv.FormatUint(uint64(g.AliasCount), 10)},
+			{"Force logoff after", durFrom100ns(oldLarge(g.ForceLogoff))},
+			{"OEM info", ustr(g.OEMInformation)},
+		})
+		return nil
+	},
+}

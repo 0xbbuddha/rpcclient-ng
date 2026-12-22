@@ -76,6 +76,7 @@ func allCommands() []*Command {
 		queryAliasCmd,
 		queryAliasMemCmd,
 		getDomPwInfoCmd,
+		queryDomInfoCmd,
 		lsaQueryCmd,
 		getUserNameCmd,
 		lsaEnumTrustDomCmd,
